@@ -2,12 +2,15 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import express from "express";
 import { once } from "node:events";
-import { read_chat_stream, read_json_lines } from "@fracto/sdk/FractoChatStream.js";
+import {
+  read_chat_stream,
+  read_json_lines,
+} from "@fracto/sdk/FractoChatStream.js";
 import { stream_chat } from "@fracto/sdk/chat/ChatClient.js";
 import { create_app } from "../app.js";
 import { InferenceService } from "../inference/service.js";
 import { launch_service_fixture } from "@fracto/sdk/testing/ServiceFixture.js";
-import {fileURLToPath}from"node:url";
+import { fileURLToPath } from "node:url";
 import { EngineError } from "../engines/errors.js";
 import { EventEmitter } from "node:events";
 import { write_chat_record } from "@fracto/sdk/utils/ChatStream.js";
@@ -210,17 +213,27 @@ const bridge = async (t, stream, options = {}) => {
   });
   const ai = create_app({ inference: service }).listen(0, "127.0.0.1");
   await once(ai, "listening");
-  const admin=await launch_service_fixture(fileURLToPath(new URL("../../fracto-admin-server/test/chat_fixture.mjs",import.meta.url)),{port:ai.address().port,token,...options},t);
+  const admin = await launch_service_fixture(
+    fileURLToPath(
+      new URL(
+        "../../fracto-admin-server/test/chat_fixture.mjs",
+        import.meta.url,
+      ),
+    ),
+    { port: ai.address().port, token, ...options },
+    t,
+  );
   t.after(async () => {
     await service.close();
     await admin.close();
     ai.closeAllConnections();
-    await Promise.all([
-
-      new Promise((r) => ai.close(r)),
-    ]);
+    await Promise.all([new Promise((r) => ai.close(r))]);
   });
-  return { url: admin.base+"/chat", service };
+  return {
+    url: admin.base + "/chat",
+    service,
+    expire_timeout: () => admin.request("expire_timeout"),
+  };
 };
 
 test(
@@ -258,10 +271,10 @@ test("late engine failure retains partial text and fails the stream without succ
 
 test(
   "stream timeout after headers sends a terminal error and aborts the model",
-  { timeout: 5000 },
+  { timeout: 30000 },
   async (t) => {
     const aborted = deferred();
-    const { url } = await bridge(
+    const { url, expire_timeout } = await bridge(
       t,
       async ({ signal }, { on_delta }) => {
         await on_delta("Partial");
@@ -276,10 +289,11 @@ test(
           ),
         );
       },
-      { timeout_ms: 100 },
+      { timeout_ms: 100, controlled_timeout: true },
     );
     const iterator = stream_chat(url, [{ role: "user", content: "Fixture" }]);
     assert.equal((await iterator.next()).value, "Partial");
+    await expire_timeout();
     await assert.rejects(iterator.next(), /CHAT_TIMEOUT/);
     await aborted.promise;
   },

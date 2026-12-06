@@ -255,6 +255,12 @@ events beyond the HTTP keep-alive window on loaded build hosts; reusing those
 sockets produces a transport failure after successful mTLS execution. The tests
 retain real peer TLS, authorization, single-executor and recovery assertions;
 there are no request retries or runtime transport changes.
+In-process delegation contract tests also use an explicitly controlled wall
+clock. Fsync/build delays must not turn an idempotency or queue assertion into
+`CLOCK_SKEW`; deadline/skew tests advance that clock deliberately and continue
+to assert the real guard behavior. Fixture pollers are disabled on open/reopen;
+tests dispatch and await queued work explicitly so slow builds cannot execute
+jobs during admission-only assertions. The real mTLS test keeps the wall clock.
 
 This folder is an independent Git checkout, not part of the root repository.
 Keep it directly under `servers/`. Commit its source here; commit supervisor,

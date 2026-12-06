@@ -31,6 +31,13 @@ const fixture_fetch = (url, options = {}) => {
   headers.set("Connection", "close");
   return fetch(url, { ...options, headers });
 };
+// In-process contract tests advance protocol time explicitly. Disk fsync and
+// build-host scheduling must not consume a synthetic request's clock budget.
+const fixture_clock = (t) => {
+  const clock = { now: Date.now() };
+  t.mock.method(Date, "now", () => clock.now);
+  return clock;
+};
 const facts = () => ({
   cpu_percent: 20,
   available_memory_mib: 8000,
@@ -119,14 +126,18 @@ const source = (t, options = {}) => {
       };
     },
   };
-  const open = () =>
-    new InferenceService({
+  const open = () => {
+    const instance = new InferenceService({
       store: new LocalStore(directory),
       adapter,
       free_memory: () => 16 * 1024 ** 3,
       poll_ms: options.poll_ms ?? 60000,
       pending_limit: options.pending_limit ?? 16,
     });
+    // Each test dispatches/awaits work explicitly, including after reopening.
+    clearInterval(instance.timer);
+    return instance;
+  };
   service = open();
   return {
     get service() {
@@ -166,6 +177,7 @@ const origin = (t, options = {}) => {
   };
   const open = () => {
     runtime = new DelegationRuntime(configuration);
+    clearInterval(runtime.timer);
     return runtime;
   };
   open();
@@ -243,6 +255,7 @@ test("delegation accepts only bounded aggregate requests with an explicit peer, 
 });
 
 test("receiver durably deduplicates by sender/key, rejects conflicts, and isolates status by sender", async (t) => {
+  fixture_clock(t);
   const { service } = source(t);
   const receiver = new DelegationReceiver({
     node_id: b.node_id,
@@ -279,6 +292,7 @@ test("receiver durably deduplicates by sender/key, rejects conflicts, and isolat
 });
 
 test("receiver shares the bounded local queue and rejects missing headroom or a changed model", async (t) => {
+  fixture_clock(t);
   const { service, state } = source(t, { pending_limit: 1 });
   const receiver = new DelegationReceiver({
     node_id: b.node_id,
@@ -308,6 +322,7 @@ test("receiver shares the bounded local queue and rejects missing headroom or a 
 });
 
 test("receiver enforces original deadlines and clock bounds without executing late results", async (t) => {
+  const clock = fixture_clock(t);
   const { service } = source(t);
   const receiver = new DelegationReceiver({
     node_id: b.node_id,
@@ -328,8 +343,7 @@ test("receiver enforces original deadlines and clock bounds without executing la
   const body = wire();
   await receiver.accept(a.node_id, body);
   const job = service.store.all()[0];
-  job.deadline_at = Date.now() - 1;
-  service.store.save(job);
+  clock.now = job.deadline_at + 1;
   service.tick();
   assert.equal(
     receiver.inspect(a.node_id, body.origin_request_id).state,
@@ -338,6 +352,7 @@ test("receiver enforces original deadlines and clock bounds without executing la
 });
 
 test("lost acknowledgement is reconciled after origin restart without another generation POST", async (t) => {
+  fixture_clock(t);
   const { service, state } = source(t);
   const receiver = new DelegationReceiver({
     node_id: b.node_id,
@@ -384,6 +399,7 @@ test("lost acknowledgement is reconciled after origin restart without another ge
 });
 
 test("ambiguous offline submission never fans out or retries; missing remote history stays unknown", async (t) => {
+  fixture_clock(t);
   const trace = [];
   const fixture = origin(t, {
     peers: () => trust(a, [entry(b), entry(c)]),
@@ -415,6 +431,7 @@ test("ambiguous offline submission never fans out or retries; missing remote his
 });
 
 test("confirmed rejection is final; outgoing capacity and prepared cancellation are bounded", async (t) => {
+  fixture_clock(t);
   let posts = 0;
   const fixture = origin(t, {
     request: async () => {
@@ -443,6 +460,7 @@ test("confirmed rejection is final; outgoing capacity and prepared cancellation 
 });
 
 test("running cancellation stays on the accepting peer and cannot publish a late success", async (t) => {
+  fixture_clock(t);
   let release;
   const { service, state } = source(t, {
     // Deliberately ignore abort: the service must discard an adapter's late success.
@@ -503,6 +521,7 @@ test("running cancellation stays on the accepting peer and cannot publish a late
 });
 
 test("invalid or mismatched remote results are discarded without storing private response fields", async (t) => {
+  fixture_clock(t);
   const { service } = source(t);
   const receiver = new DelegationReceiver({
     node_id: b.node_id,
@@ -578,13 +597,11 @@ test("real mTLS delegates an entire request to one executor; machine authorizati
       reconciling: receipt.reconciling,
       origin_generations: first.state.calls,
       executor_generations: second.state.calls,
-      executor_jobs: second.service.store
-        .all()
-        .map((job) => ({
-          state: job.state,
-          error: job.error,
-          attempt_count: job.attempt_count,
-        })),
+      executor_jobs: second.service.store.all().map((job) => ({
+        state: job.state,
+        error: job.error,
+        attempt_count: job.attempt_count,
+      })),
     };
   };
   const app = create_app({
@@ -619,8 +636,11 @@ test("real mTLS delegates an entire request to one executor; machine authorizati
     await step(fixture.value);
     await execute_remote();
     await step(fixture.value);
-    assert.equal(fixture.value.inspect(receipt.request_id).state, "completed",
-      JSON.stringify(describe(receipt.request_id, "initial_completion")));
+    assert.equal(
+      fixture.value.inspect(receipt.request_id).state,
+      "completed",
+      JSON.stringify(describe(receipt.request_id, "initial_completion")),
+    );
     assert.equal(first.state.calls, 0);
     assert.equal(second.state.calls, 1);
     assert.equal(first.service.store.all().length, 0);
@@ -651,8 +671,11 @@ test("real mTLS delegates an entire request to one executor; machine authorizati
     };
     const ambiguous = fixture.value.submit(request());
     await step(fixture.value);
-    assert.equal(fixture.value.inspect(ambiguous.request_id).state, "unknown",
-      JSON.stringify(describe(ambiguous.request_id, "lost_acknowledgement")));
+    assert.equal(
+      fixture.value.inspect(ambiguous.request_id).state,
+      "unknown",
+      JSON.stringify(describe(ambiguous.request_id, "lost_acknowledgement")),
+    );
     const recovery_start = trace.length;
     assert.equal(second.state.calls, 1);
     assert.equal(second.service.store.all().length, 2);
@@ -660,10 +683,22 @@ test("real mTLS delegates an entire request to one executor; machine authorizati
     clearInterval(second.service.timer);
     await execute_remote();
     await step(fixture.value);
-    assert.equal(fixture.value.inspect(ambiguous.request_id).state, "completed",
-      JSON.stringify(describe(ambiguous.request_id, "recovered_completion")));
-    assert.deepEqual(trace.slice(recovery_start).map((item) => item.method), ["GET"]);
-    assert.equal(trace.filter((item) => item.method === "POST" && item.route === "/peer/v1/delegations").length, 2);
+    assert.equal(
+      fixture.value.inspect(ambiguous.request_id).state,
+      "completed",
+      JSON.stringify(describe(ambiguous.request_id, "recovered_completion")),
+    );
+    assert.deepEqual(
+      trace.slice(recovery_start).map((item) => item.method),
+      ["GET"],
+    );
+    assert.equal(
+      trace.filter(
+        (item) =>
+          item.method === "POST" && item.route === "/peer/v1/delegations",
+      ).length,
+      2,
+    );
     assert.equal(second.state.calls, 2);
     assert.equal(second.service.store.all().length, 2);
     assert.equal(first.state.calls, 0);
@@ -677,6 +712,7 @@ test("real mTLS delegates an entire request to one executor; machine authorizati
 });
 
 test("revocation during admission prevents new work without breaking the local queue", async (t) => {
+  fixture_clock(t);
   const { service } = source(t);
   let granted = true;
   service.adapter.status = async () => {
@@ -696,6 +732,7 @@ test("revocation during admission prevents new work without breaking the local q
 });
 
 test("a crash with a persisted submission intent recovers as unknown and queries without POST", async (t) => {
+  fixture_clock(t);
   const trace = [];
   const fixture = origin(t, {
     request: async (options) => {
@@ -718,8 +755,7 @@ test("a crash with a persisted submission intent recovers as unknown and queries
 });
 
 test("delegation refreshes remaining budget after durable submission intent", async (t) => {
-  let now = Date.now();
-  t.mock.method(Date, "now", () => now);
+  const clock = fixture_clock(t);
   const { service } = source(t);
   const receiver = new DelegationReceiver({
     node_id: b.node_id,
@@ -735,7 +771,7 @@ test("delegation refreshes remaining budget after durable submission intent", as
     save(row);
     if (row.state === "submitting" && !delayed) {
       delayed = true;
-      now += 6000;
+      clock.now += 6000;
     }
   };
   await step(fixture.value);
@@ -754,8 +790,7 @@ test("delegation refreshes remaining budget after durable submission intent", as
 });
 
 test("delegation expiring during durable intent persistence never sends generation", async (t) => {
-  let now = Date.now();
-  t.mock.method(Date, "now", () => now);
+  const clock = fixture_clock(t);
   const { service, state } = source(t);
   const receiver = new DelegationReceiver({
     node_id: b.node_id,
@@ -768,7 +803,7 @@ test("delegation expiring during durable intent persistence never sends generati
   const save = fixture.value.store.save.bind(fixture.value.store);
   fixture.value.store.save = (row) => {
     save(row);
-    if (row.state === "submitting") now = deadline + 1;
+    if (row.state === "submitting") clock.now = deadline + 1;
   };
   await step(fixture.value);
   assert.equal(fixture.value.inspect(id).state, "expired");
