@@ -24,6 +24,13 @@ const [a, b, c] = await Promise.all([
   generate_identity(),
 ]);
 const digest = "a".repeat(64);
+// Durable fixture writes can delay idle-socket close events on busy build hosts.
+// Keep local HTTP assertions independent of the global fetch connection pool.
+const fixture_fetch = (url, options = {}) => {
+  const headers = new Headers(options.headers);
+  headers.set("Connection", "close");
+  return fetch(url, { ...options, headers });
+};
 const facts = () => ({
   cpu_percent: 20,
   available_memory_mib: 8000,
@@ -593,7 +600,7 @@ test("real mTLS delegates an entire request to one executor; machine authorizati
     };
     assert.equal(
       (
-        await fetch(`${base}/inference/delegations`, {
+        await fixture_fetch(`${base}/inference/delegations`, {
           method: "POST",
           body: JSON.stringify(request()),
         })
@@ -602,7 +609,7 @@ test("real mTLS delegates an entire request to one executor; machine authorizati
     );
     const profile = await fixture.value.capabilities(b.node_id);
     assert.equal(profile.model_digest, digest);
-    const response = await fetch(`${base}/inference/delegations`, {
+    const response = await fixture_fetch(`${base}/inference/delegations`, {
       method: "POST",
       headers,
       body: JSON.stringify(request()),
@@ -619,7 +626,7 @@ test("real mTLS delegates an entire request to one executor; machine authorizati
     assert.equal(first.service.store.all().length, 0);
     assert.equal(second.service.store.all().length, 1);
     const result = await (
-      await fetch(
+      await fixture_fetch(
         `${base}/inference/delegations/${receipt.request_id}/result`,
         { headers },
       )
@@ -660,7 +667,7 @@ test("real mTLS delegates an entire request to one executor; machine authorizati
     assert.equal(second.state.calls, 2);
     assert.equal(second.service.store.all().length, 2);
     assert.equal(first.state.calls, 0);
-    assert.equal((await fetch(`${base}/readyz`)).status, 200);
+    assert.equal((await fixture_fetch(`${base}/readyz`)).status, 200);
   } finally {
     await fixture.value.close();
     await new Promise((resolve) => app.close(resolve));
