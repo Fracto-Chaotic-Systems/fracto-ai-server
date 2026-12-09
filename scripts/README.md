@@ -1,5 +1,19 @@
 # scripts
 
+`prepare_managed_inference.js` is the declared Windows host preparation command
+used before managed production start/upgrade. It accepts retained non-secret
+engine settings as JSON on stdin, validates local-only engine configuration,
+starts the existing deduplicated Ollama controller and polls metadata for up to
+180 seconds. Progress distinguishes engine unavailable from configured model
+missing; failures stop the upgrade before inference acceptance. It requires no
+host npm dependencies, never pulls/selects a model or generates text, and maps
+the approved Docker host gateway to Windows loopback. Readiness means engine
+metadata is responsive and the configured model is present, not preloaded.
+Custom local ports are checked without launching the standard-port controller.
+`FRACTO_OLLAMA_ENABLED=false` disables automatic bootstrap but still checks the
+configured engine. The managed controller separately verifies Docker connectivity
+and actual inference. Tests use injected transport/time without starting Ollama.
+
 AI-owned knowledge-bundle build executable. It validates shared contracts through `@fracto/sdk`, consumes UI-published reference inputs and writes AI-owned generated bundles. The root orchestrates the declared UI validation prerequisite and this command.
 
 `plan_construction.js` is the declared local machine caller for the proposal-only

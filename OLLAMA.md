@@ -28,6 +28,12 @@ the controller restarts its own child with a delay increasing to 60 seconds.
 Installation errors are recorded and retried on a later standard Fracto launch.
 
 Startup is tied to **Fracto startup**, as requested, rather than Windows logon.
+Managed production `start` and `upgrade` also invoke the service-owned host
+preparation command directly, so retries do not depend on the batch startup hook.
+This path waits up to three minutes for engine metadata and the retained
+configured model before entering the managed controller's inference check.
+It does not pull models or require a model to remain loaded; a missing model
+or unreachable engine yields an explicit readiness error and stops the upgrade.
 A Fracto installation already started by a Windows service can invoke the same
 pipeline before login; this change does not create such a service or require
 stored login credentials. The pipeline runs with the launching account's existing

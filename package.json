@@ -24,6 +24,7 @@
   },
   "fracto": {
     "commands": {
+      "prepare_managed_inference": "scripts/prepare_managed_inference.js",
       "evaluate_construction": "scripts/evaluate_construction.js",
       "plan_construction": "scripts/plan_construction.js",
       "build_knowledge_bundle": {
