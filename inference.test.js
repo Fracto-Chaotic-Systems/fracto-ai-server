@@ -389,6 +389,12 @@ test("HTTP requires separate machine auth, bounds bodies, exposes allowlisted li
   t.after(() => new Promise((resolve) => server.close(resolve)));
   await once(server, "listening");
   const base = `http://127.0.0.1:${server.address().port}`;
+  // Slow durable writes can outlast the loopback server's idle socket timeout.
+  const fixture_fetch = (url, options = {}) => {
+    const headers = new Headers(options.headers);
+    headers.set("Connection", "close");
+    return fetch(url, { ...options, headers });
+  };
   const headers = {
     "content-type": "application/json",
     "x-fracto-ai-token": service.store.token,
@@ -399,7 +405,7 @@ test("HTTP requires separate machine auth, bounds bodies, exposes allowlisted li
     { ...headers, origin: "http://browser.invalid" },
     { ...headers, cookie: "session=private" },
   ]) {
-    const response = await fetch(`${base}/inference/jobs`, {
+    const response = await fixture_fetch(`${base}/inference/jobs`, {
       method: "POST",
       headers: rejected,
       body: "malformed private body",
@@ -408,7 +414,7 @@ test("HTTP requires separate machine auth, bounds bodies, exposes allowlisted li
     assert.deepEqual(await response.json(), { error: "UNAUTHORIZED" });
   }
   const post = (body) =>
-    fetch(`${base}/inference/jobs`, {
+    fixture_fetch(`${base}/inference/jobs`, {
       method: "POST",
       headers,
       body: JSON.stringify(body),
@@ -424,7 +430,7 @@ test("HTTP requires separate machine auth, bounds bodies, exposes allowlisted li
   assert.doesNotMatch(JSON.stringify(job), /token|idempotency|input|private/);
   assert.equal(
     (
-      await fetch(`${base}/inference/jobs/${job.request_id}/result`, {
+      await fixture_fetch(`${base}/inference/jobs/${job.request_id}/result`, {
         headers,
       })
     ).status,
@@ -433,12 +439,17 @@ test("HTTP requires separate machine auth, bounds bodies, exposes allowlisted li
   service.tick();
   await wait_for(() => !service.active);
   const result = await (
-    await fetch(`${base}/inference/jobs/${job.request_id}/result`, { headers })
+    await fixture_fetch(`${base}/inference/jobs/${job.request_id}/result`, {
+      headers,
+    })
   ).json();
   assert.deepEqual(result.output, output);
   assert.equal(
-    (await fetch(`${base}/inference/status?private=identity`, { headers }))
-      .status,
+    (
+      await fixture_fetch(`${base}/inference/status?private=identity`, {
+        headers,
+      })
+    ).status,
     400,
   );
   const stored = service.store.get(job.request_id);
@@ -446,7 +457,7 @@ test("HTTP requires separate machine auth, bounds bodies, exposes allowlisted li
     path.join(service.store.artifacts, `${stored.result_hash}.json`),
     "corrupt",
   );
-  const corrupted = await fetch(
+  const corrupted = await fixture_fetch(
     `${base}/inference/jobs/${job.request_id}/result`,
     { headers },
   );
@@ -454,10 +465,10 @@ test("HTTP requires separate machine auth, bounds bodies, exposes allowlisted li
   assert.deepEqual(await corrupted.json(), { error: "STORAGE_UNAVAILABLE" });
   assert.equal(service.broken, true);
   assert.equal(
-    (await fetch(`${base}/inference/status`, { headers })).status,
+    (await fixture_fetch(`${base}/inference/status`, { headers })).status,
     503,
   );
-  assert.equal((await fetch(`${base}/readyz`)).status, 200);
+  assert.equal((await fixture_fetch(`${base}/readyz`)).status, 200);
 });
 
 test("real adapter pipeline enforces the owned template, schema, thread and token budgets", async (t) => {

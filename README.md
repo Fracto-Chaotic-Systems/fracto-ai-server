@@ -249,10 +249,10 @@ hosts. The real-adapter inference test awaits its dispatched task and asserts
 the persisted completed state before reading the result, so failures report the
 job state/error rather than a secondary `RESULT_NOT_READY`. Runtime resource,
 transport and inference deadlines remain unchanged.
-The delegation test's local HTTP assertions use fresh connections, matching the
+The delegation and inference lifecycle tests use fresh HTTP connections like the
 chat-reference fixture. Synchronous durable writes can delay idle socket-close
 events beyond the HTTP keep-alive window on loaded build hosts; reusing those
-sockets produces a transport failure after successful mTLS execution. The tests
+sockets produces a transport failure even after successful execution. The tests
 retain real peer TLS, authorization, single-executor and recovery assertions;
 there are no request retries or runtime transport changes.
 In-process delegation contract tests also use an explicitly controlled wall
