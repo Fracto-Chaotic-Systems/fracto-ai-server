@@ -13,6 +13,7 @@ export const start_windows_ollama = ({
 } = {}) => {
   if (
     platform !== "win32" ||
+    environment.FRACTO_AI_INFERENCE_POLICY === "disabled" ||
     environment.FRACTO_OLLAMA_ENABLED === "false" ||
     (environment.FRACTO_AI_ENGINE && environment.FRACTO_AI_ENGINE !== "ollama")
   )
@@ -31,6 +32,7 @@ export const start_windows_ollama = ({
         env: environment,
       },
     );
+    if (environment.FRACTO_AI_INFERENCE_POLICY === "optional") child.unref();
     child.once("error", on_error);
     child.once("exit", (code) => {
       if (code !== 0) on_error();

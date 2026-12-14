@@ -115,3 +115,27 @@ test("bootstrap failure prevents polling and custom engine ports are not replace
   );
   assert.ok(f.calls.includes("http://localhost:12345/api/tags"));
 });
+
+test("optional starts Ollama without polling, disabled skips the engine entirely", async () => {
+  const starts=[];
+  for (const policy of ["optional","disabled"]) {
+    const options = {
+      start: () => { starts.push(policy); return true; },
+      log: () => {},
+      fetch_impl: () => assert.fail("Unexpected engine probe"),
+    };
+    assert.equal(await prepare_managed_inference({...environment,FRACTO_AI_INFERENCE_POLICY:policy},options),0);
+  }
+  assert.deepEqual(starts,process.env.FRACTO_OLLAMA_ENABLED === "false" ? [] : ["optional"]);
+});
+
+test("disabled inference never launches Ollama or opens an inference service",async()=>{
+  const {create_inference_runtime}=await import("../inference/runtime.js");
+  const {public_engine_status}=await import("../engines/public_status.js");
+  const {start_windows_ollama}=await import("../ollama_windows.js");
+  const environment={FRACTO_AI_INFERENCE_POLICY:"disabled"};
+  assert.equal(start_windows_ollama({platform:"win32",environment,spawn_process:()=>assert.fail()}),false);
+  const runtime=create_inference_runtime(environment);
+  assert.equal(runtime.service,null);
+  assert.equal(public_engine_status(await runtime.engine_status()).state,"disabled");
+});

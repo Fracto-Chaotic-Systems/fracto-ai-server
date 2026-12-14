@@ -19,6 +19,8 @@ export async function prepare_managed_inference(
     log = console.log,
   } = {},
 ) {
+  const policy = environment.FRACTO_AI_INFERENCE_POLICY || "required";
+  if (policy === "disabled") return 0;
   const engine = environment.FRACTO_AI_ENGINE || "ollama";
   if (engine !== "ollama") fail("MANAGED_INFERENCE_ENGINE_UNSUPPORTED");
   const model = environment.FRACTO_AI_MODEL;
@@ -60,7 +62,7 @@ export async function prepare_managed_inference(
     if (
       process.env.FRACTO_OLLAMA_ENABLED !== "false" &&
       !start({
-        environment: { ...process.env, FRACTO_AI_ENGINE: engine },
+        environment: { ...process.env, FRACTO_AI_ENGINE: engine, FRACTO_AI_INFERENCE_POLICY: policy },
         on_error: () =>
           log(
             "Managed inference: Ollama bootstrap unavailable; waiting for the configured engine",
@@ -68,6 +70,10 @@ export async function prepare_managed_inference(
       })
     )
       fail("MANAGED_INFERENCE_OLLAMA_START_FAILED");
+  }
+  if (policy === "optional") {
+    log("Managed inference: continuing without waiting for model readiness");
+    return 0;
   }
   const deadline = now() + timeout_ms;
   let state = "ENGINE_UNAVAILABLE";

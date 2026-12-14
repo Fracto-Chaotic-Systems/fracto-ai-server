@@ -13,6 +13,8 @@ const headroom = (environment, key, fallback, maximum) => {
   return Number(raw) * 1024 ** 2;
 };
 export const create_inference_runtime = (environment = process.env) => {
+  if (environment.FRACTO_AI_INFERENCE_POLICY === "disabled")
+    return { service: null, engine_status: async () => ({ state: "disabled" }) };
   let store;
   try {
     const adapter = create_engine_adapter({
@@ -64,6 +66,6 @@ export const create_inference_runtime = (environment = process.env) => {
     console.error(
       "fracto-ai-server inference unavailable: local initialization failed",
     );
-    return { service: null };
+    return { service: null, engine_status: async () => ({ state: "configuration_error" }) };
   }
 };

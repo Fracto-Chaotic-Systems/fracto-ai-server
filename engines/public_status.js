@@ -2,6 +2,7 @@ import { ENGINE_IDS } from "./contracts.js";
 import { ENGINE_IMPLEMENTATIONS } from "./registry.js";
 
 const states = new Set([
+  "disabled",
   "engine_unavailable",
   "model_missing",
   "ready",
