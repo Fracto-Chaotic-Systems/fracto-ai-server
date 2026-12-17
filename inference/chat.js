@@ -80,6 +80,7 @@ export const register_chat_route = (router, service) => {
           } else res.json(result);
         }
       } catch (error) {
+        req.telemetrySpan?.error(error);
         if (res.headersSent && !res.destroyed) {
           res.end(
             `${JSON.stringify({

@@ -1,3 +1,4 @@
+import { telemetry_fetch as fetch } from "@fracto/sdk/utils/TelemetryFetch.js";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { construction_request } from "./contracts.js";

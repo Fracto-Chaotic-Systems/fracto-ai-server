@@ -1,4 +1,4 @@
-import https from "node:https";
+import { telemetry_https as https } from "@fracto/sdk/utils/TelemetryNodeHttp.js";
 import { X509Certificate } from "node:crypto";
 import { certificate_info, fields } from "./identity.js";
 import { endpoint_url } from "./configuration.js";

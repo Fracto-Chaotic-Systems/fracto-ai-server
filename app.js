@@ -1,4 +1,6 @@
 import express from "express";
+import { start_service_telemetry } from "@fracto/sdk/utils/TelemetryRuntime.js";
+import { telemetry_middleware } from "@fracto/sdk/utils/TelemetryHttp.js";
 import { create_engine_status_reader } from "./engines/registry.js";
 import { public_engine_status } from "./engines/public_status.js";
 import { inference_router } from "./inference/http.js";
@@ -19,6 +21,8 @@ export const create_app = ({
   distribution_status = () => null,
 } = {}) => {
   const app = express();
+  start_service_telemetry("fracto-ai-server");
+  app.use(telemetry_middleware);
   app.disable("x-powered-by");
   const health = (req, res) => {
     res.set("Cache-Control", "no-store").json({

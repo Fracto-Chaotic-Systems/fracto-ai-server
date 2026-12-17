@@ -1,5 +1,11 @@
 # Fracto AI server
 
+This service initializes opt-in Node telemetry at its HTTP entry point and uses
+explicit SDK transport wrappers for outbound calls. Root supplies private scoped
+credentials; request/child activity records preserve originating trace context.
+See the root checkout's `docs/server-telemetry.md` for enablement, retained error
+queries and coverage limits. Application response bodies are unchanged.
+
 Independent Node >=22.19 / Express service at `servers/fracto-ai-server/`. This is
 the foundation for Fracto's future operations coordinator and AI game director.
 The phased implementation plan is [ROADMAP.md](ROADMAP.md).

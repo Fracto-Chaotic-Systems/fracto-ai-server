@@ -1,3 +1,4 @@
+import { telemetry_fetch as fetch } from "@fracto/sdk/utils/TelemetryFetch.js";
 import { EngineError } from "./errors.js";
 import { read_json_lines } from "@fracto/sdk/FractoChatStream.js";
 

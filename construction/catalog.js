@@ -1,3 +1,4 @@
+import { telemetry_fetch as fetch } from "@fracto/sdk/utils/TelemetryFetch.js";
 import { internal_service_headers } from "@fracto/sdk/utils/ServiceAuthorization.js";
 import { material_view } from "@fracto/sdk/FractoMaterialMetadata.js";
 import { validate_material_query } from "@fracto/sdk/FractoMaterialSearch.js";
